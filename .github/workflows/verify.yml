@@ -1,0 +1,34 @@
+name: Verify FP live FoodRadar SQLite
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Check JavaScript syntax
+        run: |
+          node --check js/app.js
+          node --check js/fr-catalog.js
+          node --check js/foodradar-client.js
+          node --check sw.js
+      - name: Install real browser
+        run: |
+          npm install --no-save playwright@1.56.1
+          npx playwright install --with-deps chromium
+      - name: Verify deployed site and capture screenshots
+        run: node tests/browser-smoke.cjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: FP-live-screenshots
+          path: screenshots/
+          if-no-files-found: warn

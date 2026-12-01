@@ -135,6 +135,7 @@ async function parseAndSave(imageBase64 = null) {
             state.bookmarks.unshift(newBookmark);
             saveState();
             renderBookmarks();
+            window.dispatchEvent(new CustomEvent('foodiepin:fr-lookup',{detail:{name:data.name}}));
         } else {
             let errorMsg = res.error || '解析失敗';
             if (res.debugInfo) {
@@ -216,6 +217,10 @@ function renderBookmarks() {
             </div>
             <a href="${item.mapsUrl}" target="_blank" class="maps-link">📍</a>
         `;
+        const lookup = document.createElement("button");
+        lookup.type="button"; lookup.className="btn-ghost"; lookup.textContent="查 FR 菜單"; lookup.style.width="auto";
+        lookup.addEventListener("click",()=>{showSection("home");window.dispatchEvent(new CustomEvent("foodiepin:fr-lookup",{detail:{name:item.name}}));});
+        div.appendChild(lookup);
         container.appendChild(div);
     });
 }

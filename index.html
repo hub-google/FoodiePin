@@ -9,6 +9,7 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;600;800&display=swap" rel="stylesheet">
     <link rel="manifest" href="manifest.json">
+    <meta name="foodradar-source" content="fr-catalog-v1">
     <meta name="theme-color" content="#0f172a">
 </head>
 <body>
@@ -48,6 +49,16 @@
                     <a id="result-maps" href="#" target="_blank" class="btn-primary" style="flex: 2; text-align: center; text-decoration: none;">📍 Google Maps</a>
                     <button id="btn-share-item" class="btn-ghost" style="flex: 1;">分享</button>
                 </div>
+            </div>
+            <div class="card glass" id="fr-catalog-panel">
+                <h2>搜尋 FoodRadar 餐廳</h2>
+                <p style="color:var(--text-muted);font-size:.85rem">直接使用 FR 正式餐廳與菜單資料，不另外建立餐廳資料庫。外送價格不一定等同現場價格。</p>
+                <label for="fr-search-input">店名或地址</label>
+                <input type="search" id="fr-search-input" placeholder="輸入店名或地址">
+                <button id="fr-search-btn" class="btn-primary" type="button">搜尋餐廳</button>
+                <p id="fr-status" role="status" aria-live="polite">輸入店名開始查詢</p>
+                <div id="fr-results"></div>
+                <div id="fr-menu" hidden></div>
             </div>
         </section>
 
@@ -140,6 +151,7 @@
         </div>
     </nav>
 
-    <script src="js/app.js?v=105"></script>
+    <script src="js/app.js?v=106"></script>
+    <script type="module" src="js/fr-catalog.js?v=1"></script>
 </body>
 </html>

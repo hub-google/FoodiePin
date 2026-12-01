@@ -1,12 +1,14 @@
-const CACHE_NAME = 'foodiepin-v202604201241';
+const CACHE_NAME = 'foodiepin-v20261201-frsqlite';
 const ASSETS = [
-    '/',
-    '/index.html',
-    '/style.css',
-    '/js/app.js',
-    '/manifest.json',
-    '/assets/icon-192.png',
-    '/assets/icon-512.png'
+    './',
+    './index.html',
+    './style.css',
+    './js/app.js',
+    './js/fr-catalog.js',
+    './js/foodradar-client.js',
+    './manifest.json',
+    './assets/icon-192.png',
+    './assets/icon-512.png'
 ];
 
 /**
@@ -48,9 +50,10 @@ self.addEventListener('activate', event => {
  */
 self.addEventListener('fetch', event => {
     const url = new URL(event.request.url);
+    if(event.request.method!=='GET'||url.origin!==self.location.origin||!url.pathname.startsWith(new URL(self.registration.scope).pathname))return;
     
     // 1. Network-First Strategy for HTML/UI (Ensures mobile gets updates)
-    if (event.request.mode === 'navigate' || url.pathname.endsWith('.html') || url.pathname === '/') {
+    if (event.request.mode === 'navigate' || url.pathname.endsWith('.html') || url.pathname === './') {
         event.respondWith(
             fetch(event.request)
                 .then(response => {
