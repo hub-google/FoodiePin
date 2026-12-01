@@ -5,7 +5,7 @@
 const CONFIG = {
   GEMINI_API_KEY: PropertiesService.getScriptProperties().getProperty('GEMINI_API_KEY'),
   APIFY_TOKEN: PropertiesService.getScriptProperties().getProperty('APIFY_TOKEN'),
-  TOKEN_SECRET: 'foodiepin-secret-2024'
+  TOKEN_SECRET: PropertiesService.getScriptProperties().getProperty('TOKEN_SECRET')
 };
 
 function doPost(e) {
@@ -179,5 +179,32 @@ function handleSyncBookmarks(data) {
 }
 
 function hashPassword(p) { return Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, p).map(b => ('0' + (b & 0xFF).toString(16)).slice(-2)).join(''); }
-function generateToken(u) { return Utilities.base64EncodeWebSafe(u + ':' + Date.now()); }
-function verifyToken(t) { try { return Utilities.newBlob(Utilities.base64DecodeWebSafe(t)).getDataAsString().split(':')[0]; } catch (e) { return null; } }
+function tokenSecret() {
+  const props=PropertiesService.getScriptProperties();
+  let secret=props.getProperty('TOKEN_SECRET');
+  if(!secret){
+    const lock=LockService.getScriptLock();lock.waitLock(10000);
+    try{secret=props.getProperty('TOKEN_SECRET');if(!secret){secret=Utilities.getUuid()+Utilities.getUuid();props.setProperty('TOKEN_SECRET',secret);}}
+    finally{lock.releaseLock();}
+  }
+  return secret;
+}
+function tokenSignature(payload){
+  return Utilities.base64EncodeWebSafe(Utilities.computeHmacSha256Signature(payload,tokenSecret())).replace(/=+$/,'');
+}
+function generateToken(u){
+  const payload=Utilities.base64EncodeWebSafe(JSON.stringify({sub:u,exp:Date.now()+7*86400000})).replace(/=+$/,'');
+  return payload+'.'+tokenSignature(payload);
+}
+function verifyToken(t){
+  try{
+    const parts=String(t||'').split('.');
+    if(parts.length!==2)return null;
+    const expected=tokenSignature(parts[0]),actual=parts[1];
+    if(expected.length!==actual.length)return null;
+    let diff=0;for(let i=0;i<expected.length;i++)diff|=expected.charCodeAt(i)^actual.charCodeAt(i);
+    if(diff)return null;
+    const payload=JSON.parse(Utilities.newBlob(Utilities.base64DecodeWebSafe(parts[0])).getDataAsString());
+    return typeof payload.sub==='string'&&Number.isFinite(payload.exp)&&payload.exp>Date.now()?payload.sub:null;
+  }catch(e){return null;}
+}

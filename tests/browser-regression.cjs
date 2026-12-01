@@ -27,8 +27,15 @@ const waitSite=require('./wait-site.cjs');
    // Negative live authentication only: no real account or bookmark created, no third-party AI quota consumed.
    await page.locator('#auth-email').fill('fp-regression-nonexistent@example.invalid');
    await page.locator('#auth-password').fill('not-a-real-password');
-   const outcome=await Promise.all([page.waitForEvent('dialog',{timeout:90000}).then(async d=>{const t=d.message();await d.dismiss();return t;}),page.locator('#btn-login').click()]);
-   assert(/登入失敗/.test(outcome[0]),'Unexpected live login response');
+   const requests=[];
+   page.on('requestfailed',r=>{if(r.url().includes('script.google'))requests.push('request failed: '+r.failure()?.errorText);});
+   page.on('response',r=>{if(r.url().includes('script.google'))requests.push('HTTP '+r.status());});
+   await page.locator('#btn-login').click();
+   await page.waitForFunction(()=>/登入失敗|帳號服務暫時無法使用/.test(document.getElementById('auth-status')?.textContent||''),null,{timeout:65000});
+   const outcome=await page.locator('#auth-status').innerText();
+   await shot('login-result');
+   console.log('Live auth status: '+outcome+'; network: '+requests.join(', '));
+   assert(/登入失敗/.test(outcome),'Production authentication unavailable: '+outcome);
    await page.locator('.nav-item').nth(0).click();
    await page.setViewportSize({width:390,height:844});await shot('mobile');
    assert.equal(errors.length,0,errors.join(';'));

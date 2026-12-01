@@ -10,7 +10,7 @@ const CONFIG = {
 // State management
 let state = {
     user: JSON.parse(localStorage.getItem('foodiepin_user')) || null,
-    token: localStorage.getItem('foodiepin_token') || null,
+    token: (()=>{const t=localStorage.getItem('foodiepin_token');return t&&t!=='null'?t:null;})(),
     bookmarks: JSON.parse(localStorage.getItem('foodiepin_bookmarks')) || []
 };
 
@@ -36,41 +36,36 @@ function showSection(sectionId) {
 }
 
 // --- Auth Functions ---
-async function handleRegister() {
-    const email = document.getElementById('auth-email').value;
-    const password = document.getElementById('auth-password').value;
-    const confirmPassword = document.getElementById('auth-confirm-password').value;
-    
-    if (!email || !password || !confirmPassword) return alert('請填寫所有欄位');
-    if (password !== confirmPassword) return alert('兩次密碼輸入不一致，請重新檢查！');
-    
-    const res = await apiRequest({ action: 'register', email, password });
-    if (res.success) {
-        state.user = { email, userId: res.userId };
-        state.token = res.token;
-        saveState();
-        updateUI();
-        await syncBookmarks();
-    } else {
-        alert('註冊失敗: ' + res.error);
-    }
+function authStatus(message, failed = false) {
+    const el=document.getElementById('auth-status');
+    el.textContent=message;
+    el.style.color=failed?'#fca5a5':'var(--text-muted)';
 }
-
-async function handleLogin() {
-    const email = document.getElementById('auth-email').value;
-    const password = document.getElementById('auth-password').value;
-    
-    const res = await apiRequest({ action: 'login', email, password });
-    if (res.success) {
-        state.user = { email, userId: res.userId };
-        state.token = res.token;
-        saveState();
-        updateUI();
+async function authenticate(action) {
+    const email=document.getElementById('auth-email').value.trim();
+    const password=document.getElementById('auth-password').value;
+    const confirm=document.getElementById('auth-confirm-password').value;
+    if(!email||!password) return authStatus('請填寫電子郵件與密碼',true);
+    if(action==='register'&&password!==confirm) return authStatus('兩次密碼輸入不一致',true);
+    const buttons=['btn-login','btn-register'].map(id=>document.getElementById(id));
+    buttons.forEach(b=>b.disabled=true);
+    authStatus(action==='login'?'登入驗證中…':'註冊處理中…');
+    try {
+        const res=await apiRequest({action,email,password});
+        if(!res.success) {
+            authStatus((action==='login'?'登入失敗：':'註冊失敗：')+String(res.error||'後端拒絕請求'),true);
+            return;
+        }
+        if(!res.token||!res.userId) throw new Error('後端回傳的登入資訊不完整');
+        state.user={email,userId:res.userId};state.token=res.token;
+        saveState();updateUI();authStatus('');
         await syncBookmarks();
-    } else {
-        alert('登入失敗: ' + res.error);
-    }
+    } catch(e) {
+        authStatus('帳號服務暫時無法使用：'+String(e.message||e),true);
+    } finally { buttons.forEach(b=>b.disabled=false); }
 }
+async function handleRegister(){return authenticate('register');}
+async function handleLogin(){return authenticate('login');}
 
 function handleLogout() {
     state.user = null;
@@ -155,7 +150,9 @@ async function parseAndSave(imageBase64 = null) {
 async function syncBookmarks() {
     if (!state.token) return;
     
-    const res = await apiRequest({ action: 'sync_bookmarks', token: state.token });
+    let res;
+    try { res = await apiRequest({ action: 'sync_bookmarks', token: state.token }); }
+    catch(e) { document.getElementById('sync-status').textContent='同步失敗：'+e.message+'；本機收藏已保留'; return; }
     if (res.success) {
         // Merge or overwrite? The requirement says "overwrite or merge"
         // Let's overwrite for simplicity as requested by "案例二"
@@ -169,7 +166,8 @@ async function syncBookmarks() {
         }));
         saveState();
         renderBookmarks();
-    }
+        document.getElementById('sync-status').textContent='同步完成';
+    } else { document.getElementById('sync-status').textContent='同步失敗：'+String(res.error||'後端拒絕請求')+'；本機收藏已保留'; }
 }
 
 // --- UI Helpers ---
@@ -227,24 +225,26 @@ function renderBookmarks() {
 
 function saveState() {
     localStorage.setItem('foodiepin_user', JSON.stringify(state.user));
-    localStorage.setItem('foodiepin_token', state.token);
+    if(state.token) localStorage.setItem('foodiepin_token',state.token); else localStorage.removeItem('foodiepin_token');
     localStorage.setItem('foodiepin_bookmarks', JSON.stringify(state.bookmarks));
 }
 
 // --- API Helper ---
 async function apiRequest(data) {
-    if (!CONFIG.GAS_URL) {
-        console.warn('GAS_URL not set. Using mock response.');
-        return mockApi(data);
-    }
-    
-    const response = await fetch(CONFIG.GAS_URL, {
-        method: 'POST',
-        body: JSON.stringify(data)
-    });
-    
-    const result = await response.json();
-    return result;
+    if(!CONFIG.GAS_URL)throw new Error('尚未設定正式後端');
+    const ctrl=new AbortController();
+    const timeout=setTimeout(()=>ctrl.abort(),data.action==='parse_location'?180000:30000);
+    try{
+        const response=await fetch(CONFIG.GAS_URL,{method:'POST',body:JSON.stringify(data),signal:ctrl.signal});
+        if(!response.ok)throw new Error('HTTP '+response.status);
+        const type=response.headers.get('content-type')||'';
+        if(!type.includes('json'))throw new Error('後端未回傳 JSON，請檢查 Apps Script 部署');
+        return await response.json();
+    }catch(e){
+        if(e.name==='AbortError')throw new Error('連線逾時');
+        if(e instanceof TypeError)throw new Error('無法連線至 Apps Script（網路或跨網域設定）');
+        throw e;
+    }finally{clearTimeout(timeout);}
 }
 
 // --- Share API ---
