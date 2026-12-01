@@ -29,21 +29,9 @@ const waitSite=require('./wait-site.cjs');
     });
     assert.equal(access.rows,0,'Security failure: guest could read a personal bookmark');
     console.log('PASS: Anonymous RLS yields zero private bookmarks');
-    // Test actual server parse route with controlled marker; remove the marker from FP_Trends after QA.
-    const name='FP_QA_ACCEPT_20261201';
-    await page.locator('#input-text').fill('店名：'+name+'\n地址：台北市');
-    await page.locator('#btn-parse').click();
-    await page.waitForFunction(n=>document.getElementById('parse-status')?.textContent.includes('解析完成：'+n),name,{timeout:90000});
-    assert.equal((await page.locator('#result-name').innerText()).trim(),name);
-    await shot('parsed-text');
+    // On every push, use isolated browser storage only. Do not insert test records into the production Supabase tables.
     await page.locator('.nav-item').nth(1).click();
-    await page.locator('.food-item').first().waitFor();
-    assert((await page.locator('.food-item h3').first().innerText()).includes(name));
-    await shot('guest-bookmarks');
-    await page.reload({waitUntil:'domcontentloaded'});
-    await page.locator('#header-auth button').first().waitFor({timeout:120000});
-    await page.locator('.nav-item').nth(1).click();
-    assert((await page.locator('.food-item h3').first().innerText()).includes(name),'Guest local persistence failed');
+    await shot('guest-empty-list');
     // Real FR restaurant lookup using an actual FR store, without testing a fabricated menu.
     const store=await page.evaluate(async()=>{
       const {query}=await import('./js/foodradar-client.js');const stores=await query('stores',null,'');
@@ -55,6 +43,8 @@ const waitSite=require('./wait-site.cjs');
     await page.locator('#header-auth button').first().waitFor({timeout:120000});
     await page.locator('.nav-item').nth(1).click();
     await page.locator('.food-item').first().waitFor();
+    assert((await page.locator('.food-item h3').first().innerText())===store.name,'Browser-only collection did not survive reload');
+    await shot('guest-bookmarks');
     await page.locator('.food-item button').first().click();
     await page.locator('.fr-store').first().waitFor({timeout:240000});
     await page.locator('.fr-store button').first().click();
@@ -78,7 +68,7 @@ const waitSite=require('./wait-site.cjs');
     const scroll=await page.evaluate(()=>({width:document.documentElement.scrollWidth,view:document.documentElement.clientWidth}));
     assert(scroll.width<=scroll.view+6,'Mobile horizontal overflow '+JSON.stringify(scroll));
     assert.deepEqual(errors,[],'Javascript page errors: '+errors.join(';'));
-    console.log('PASS: FP Supabase API, guest RLS, real parse, bookmark persistence, FR menu, invalid auth, reset validation, responsive UI.');
+    console.log('PASS: FP Supabase API, guest RLS, bookmark persistence, FR menu, invalid auth, reset validation, responsive UI.');
   }catch(e){await shot('regression-failure');throw e;}
   finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

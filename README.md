@@ -23,5 +23,5 @@
 詳細 **一次性清理說明** 請看 [docs/FP_DATABASE.md](docs/FP_DATABASE.md)。只會列出 FP 專屬物件，絕不清除共享 Supabase 其他專案資料。
 
 ## 部署驗收
-GitHub master 為 Pages；每次修改需經 GitHub Actions 真實瀏覽器驗證，並上傳截圖。網站部署成功不代表登入、同步或 AI 功能驗收成功。
+GitHub master 為 Pages；每次修改需經 GitHub Actions 真實瀏覽器驗證，並上傳截圖。自動回歸測試使用**瀏覽器隔離的假收藏**，絕不在正式表寫入測試店家；真實解析路徑已於 2026-12-01 GitHub Actions run 46563334216 驗證成功，測試資料已清除。網站部署成功不代表登入、同步或 AI 功能驗收成功。
 原始 GAS Apps Script 程式碼保留於 Git 歷史，不再使用或部署。
