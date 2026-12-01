@@ -128,7 +128,8 @@ async function claimLegacy(){
 }
 function asRecord(b){
   const id=String(b.clientId||b.client_record_id||b.id||crypto.randomUUID());
-  return {client_record_id:id,name:String(b.name||'').trim().slice(0,300),city:String(b.city||''),category:String(b.category||''),maps_url:String(b.mapsUrl||''),created_at:new Date(b.timestamp||Date.now()).toISOString()};
+  const time=new Date(b.timestamp||Date.now());
+  return {client_record_id:id,name:String(b.name||'').trim().slice(0,300),city:String(b.city||''),category:String(b.category||''),maps_url:String(b.mapsUrl||''),created_at:Number.isFinite(time.getTime())?time.toISOString():new Date().toISOString()};
 }
 async function syncBookmarks(){
   if(!session||syncing)return;
@@ -138,7 +139,8 @@ async function syncBookmarks(){
     let {data:remote,error}=await supabase.from('FP_Bookmarks').select('id,user_id,client_record_id,name,city,category,maps_url,created_at').eq('user_id',uid).order('created_at',{ascending:false}).limit(2000);
     if(error)throw error;
     const existing=new Set((remote||[]).map(x=>String(x.client_record_id||x.id)));
-    const candidates=[...bookmarks,...safeParse(localStorage.getItem(GUEST_KEY))];
+    // Do not re-upload previously synced rows from an outdated browser cache. This prevents deleted cloud bookmarks from reappearing.
+    const candidates=[...bookmarks.filter(b=>b.pending===true),...safeParse(localStorage.getItem(GUEST_KEY))];
     const fresh=new Map();
     for(const item of candidates){const record=asRecord(item);if(!record.name||existing.has(record.client_record_id)||fresh.has(record.client_record_id))continue;fresh.set(record.client_record_id,{...record,user_id:uid});}
     if(fresh.size){
@@ -170,12 +172,12 @@ async function importOldLocal(){
   if(!old.length)return;
   if(!confirm('將此裝置舊版 '+old.length+' 筆收藏匯入目前帳號？'))return;
   const seen=new Set(bookmarks.map(x=>String(x.clientId||x.id)));
-  for(const b of old){const id=String(b.id||crypto.randomUUID());if(!seen.has(id)&&b.name)bookmarks.push({...b,id,clientId:id});}
+  for(const b of old){const id=String(b.id||crypto.randomUUID());if(!seen.has(id)&&b.name)bookmarks.push({...b,id,clientId:id,pending:true});}
   await syncBookmarks();
   if($('sync-status').textContent.startsWith('已同步')){localStorage.removeItem(LEGACY_KEY);localStorage.removeItem('foodiepin_user');localStorage.removeItem('foodiepin_token');renderBookmarks();}
 }
 async function saveParsed(data){
- const record={id:crypto.randomUUID(),clientId:crypto.randomUUID(),name:data.name,city:data.city_region||'',category:data.category||'美食',mapsUrl:data.maps_url,timestamp:new Date().toISOString()};
+ const record={id:crypto.randomUUID(),clientId:crypto.randomUUID(),pending:true,name:data.name,city:data.city_region||'',category:data.category||'美食',mapsUrl:data.maps_url,timestamp:new Date().toISOString()};
  bookmarks.unshift(record);
  if(session){
    localStorage.setItem(userCacheKey(),JSON.stringify(bookmarks));
