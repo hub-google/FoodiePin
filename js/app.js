@@ -1,350 +1,243 @@
-/**
- * FoodiePin Frontend Logic
- */
-
-const CONFIG = {
-    // GAS_URL: 'YOUR_GAS_WEB_APP_URL_HERE'
-    GAS_URL: 'https://foodiepin-gas-bridge.ber-at.workers.dev'
-};
-
-// State management
-let state = {
-    user: JSON.parse(localStorage.getItem('foodiepin_user')) || null,
-    token: (()=>{const t=localStorage.getItem('foodiepin_token');return t&&t!=='null'?t:null;})(),
-    bookmarks: JSON.parse(localStorage.getItem('foodiepin_bookmarks')) || []
-};
-
-// --- Initial Setup ---
-document.addEventListener('DOMContentLoaded', () => {
-    updateUI();
-    renderBookmarks();
-    handleIncomingShare();
-});
-
-// --- Section Navigation ---
-function showSection(sectionId) {
-    document.querySelectorAll('section').forEach(s => s.style.display = 'none');
-    document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
-    
-    document.getElementById(`section-${sectionId}`).style.display = 'block';
-    
-    // Set active nav item
-    const navItems = document.querySelectorAll('.bottom-nav .nav-item');
-    if (sectionId === 'home') navItems[0].classList.add('active');
-    if (sectionId === 'list') navItems[1].classList.add('active');
-    if (sectionId === 'profile') navItems[2].classList.add('active');
+import { supabase, fpApi } from './fp-client.js';
+const $ = id => document.getElementById(id);
+const GUEST_KEY='fp-guest-bookmarks-v1', CACHE_PREFIX='fp-user-cache-v1:', LEGACY_KEY='foodiepin_bookmarks';
+const safeParse=(value,fallback=[])=>{try{const v=JSON.parse(value);return Array.isArray(v)?v:fallback;}catch{return fallback;}};
+let session=null;
+let bookmarks=safeParse(localStorage.getItem(GUEST_KEY));
+let recovery=false,parsing=false,syncing=false;
+function status(id,message,error=false){const el=$(id);if(!el)return;el.textContent=message;el.style.color=error?'#fca5a5':'var(--text-muted)';}
+function button(label,klass,handler){const b=document.createElement('button');b.type='button';b.className=klass;b.textContent=label;b.addEventListener('click',handler);return b;}
+function showSection(name){
+  for(const section of document.querySelectorAll('main section,body>.container section'))section.style.display=section.id==='section-'+name?'block':'none';
+  const tabs=[...document.querySelectorAll('.bottom-nav .nav-item')];
+  ['home','list','profile'].forEach((n,i)=>tabs[i]?.classList.toggle('active',n===name));
 }
-
-// --- Auth Functions ---
-function authStatus(message, failed = false) {
-    const el=document.getElementById('auth-status');
-    el.textContent=message;
-    el.style.color=failed?'#fca5a5':'var(--text-muted)';
+window.showSection=showSection;
+function createCard(b){
+  const div=document.createElement('div');div.className='food-item card glass';
+  const info=document.createElement('div');info.className='food-info';
+  const h=document.createElement('h3');h.textContent=b.name||'未命名收藏';
+  const p=document.createElement('p');p.textContent=[b.city,b.category].filter(Boolean).join(' | ');
+  info.append(h,p);div.append(info);
+  const map=document.createElement('a');map.className='maps-link';map.textContent='📍';map.target='_blank';map.rel='noopener noreferrer';
+  const target=String(b.mapsUrl||'');map.href=/^https:\/\/www\.google\.com\/maps\//.test(target)?target:'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(b.name||'');
+  div.append(map);
+  const lookup=button('查 FR 菜單','btn-ghost',()=>{showSection('home');window.dispatchEvent(new CustomEvent('foodiepin:fr-lookup',{detail:{name:b.name}}));});
+  lookup.style.width='auto';div.append(lookup);
+  const del=button('刪除','btn-ghost',async()=>{if(!confirm('確定刪除這筆收藏？'))return;await deleteBookmark(b);});
+  del.style.width='auto';div.append(del);
+  return div;
 }
-async function authenticate(action) {
-    const email=document.getElementById('auth-email').value.trim();
-    const password=document.getElementById('auth-password').value;
-    const confirm=document.getElementById('auth-confirm-password').value;
-    if(!email||!password) return authStatus('請填寫電子郵件與密碼',true);
-    if(action==='register'&&password!==confirm) return authStatus('兩次密碼輸入不一致',true);
-    const buttons=['btn-login','btn-register'].map(id=>document.getElementById(id));
-    buttons.forEach(b=>b.disabled=true);
-    authStatus(action==='login'?'登入驗證中…':'註冊處理中…');
-    try {
-        const res=await apiRequest({action,email,password});
-        if(!res.success) {
-            authStatus((action==='login'?'登入失敗：':'註冊失敗：')+String(res.error||'後端拒絕請求'),true);
-            return;
-        }
-        if(!res.token||!res.userId) throw new Error('後端回傳的登入資訊不完整');
-        state.user={email,userId:res.userId};state.token=res.token;
-        saveState();updateUI();authStatus('');
-        await syncBookmarks();
-    } catch(e) {
-        authStatus('帳號服務暫時無法使用：'+String(e.message||e),true);
-    } finally { buttons.forEach(b=>b.disabled=false); }
+function renderBookmarks(){
+  const container=$('food-list-container');container.replaceChildren();
+  if(!bookmarks.length){const p=document.createElement('p');p.style.textAlign='center';p.style.color='var(--text-muted)';p.textContent='目前沒有收藏，可以從首頁解析美食資訊。';container.append(p);}
+  for(const b of bookmarks)container.append(createCard(b));
+  const old=safeParse(localStorage.getItem(LEGACY_KEY));
+  $('btn-import-legacy').hidden=old.length===0||!session;
+  $('old-bookmark-count').textContent=old.length?('偵測到此裝置舊版收藏 '+old.length+' 筆（需確認後匯入）'):'';
 }
-async function handleRegister(){return authenticate('register');}
-async function handleLogin(){return authenticate('login');}
-
-function handleLogout() {
-    state.user = null;
-    state.token = null;
-    state.bookmarks = []; // Optional: keep local or clear on logout
-    saveState();
-    updateUI();
-    location.reload();
+function storeGuest(){localStorage.setItem(GUEST_KEY,JSON.stringify(bookmarks));renderBookmarks();}
+function userCacheKey(){return CACHE_PREFIX+session?.user?.id;}
+function renderAuth(){
+  const header=$('header-auth');header.replaceChildren();
+  $('auth-unlogged').style.display=session?'none':'block';
+  $('auth-logged').style.display=session?'block':'none';
+  $('password-reset-panel').hidden=!recovery;
+  if(session){
+    const e=document.createElement('span');e.textContent=session.user?.email||'已登入';e.style.fontSize='.8rem';header.append(e);
+    header.append(button('登出','btn-ghost',handleLogout));
+    $('logged-email').textContent='已登入：'+(session.user?.email||'');
+  }else{
+    header.append(button('登入','btn-ghost',()=>showSection('profile')));
+    header.append(button('註冊','btn-primary',()=>showSection('profile')));
+  }
+  renderBookmarks();
 }
-
-// --- Data Functions ---
-async function parseAndSave(imageBase64 = null) {
-    const text = document.getElementById('input-text').value;
-    if (!text && !imageBase64) return alert('請輸入內容或上傳截圖');
-    
-    const btn = document.getElementById('btn-parse');
-    btn.disabled = true;
-    
-    const isSocialUrl = text && (text.includes('instagram.com') || text.includes('facebook.com') || text.includes('fb.com') || text.includes('threads.net'));
-    const isGenericUrl = text && text.startsWith('http') && !isSocialUrl;
-    
-    if (imageBase64) {
-        btn.innerText = '🧠 AI 正在辨識圖片...';
-    } else if (isSocialUrl) {
-        btn.innerText = '🔍 社群深度爬網中 (約 20s)...';
-    } else if (isGenericUrl) {
-        btn.innerText = '🌐 正在解析網頁內容...';
-    } else {
-        btn.innerText = '🧠 AI 正在解析...';
+async function refreshSession(){
+  const result=await supabase.auth.getSession();
+  const next=result.data.session;
+  const was=session?.user?.id;
+  session=next;
+  if(session){
+    if(was!==session.user.id){bookmarks=safeParse(localStorage.getItem(CACHE_PREFIX+session.user.id));}
+  }else if(was){bookmarks=safeParse(localStorage.getItem(GUEST_KEY));}
+  renderAuth();
+  if(session)await syncBookmarks();
+}
+async function register(){
+  const email=$('auth-email').value.trim(),password=$('auth-password').value,confirmPassword=$('auth-confirm-password').value;
+  if(!email||!password)return status('auth-status','請填寫電子郵件與密碼',true);
+  if(password.length<6)return status('auth-status','密碼至少需要 6 個字元',true);
+  if(password!==confirmPassword)return status('auth-status','兩次密碼輸入不一致',true);
+  await authAction(async()=>{
+    const {data,error}=await supabase.auth.signUp({email,password,options:{emailRedirectTo:location.origin+location.pathname}});
+    if(error)throw error;
+    if(data.session){status('auth-status','註冊完成，已登入');await refreshSession();}
+    else status('auth-status','註冊已送出。請至信箱完成驗證，再返回登入。');
+  });
+}
+async function login(){
+  const email=$('auth-email').value.trim(),password=$('auth-password').value;
+  if(!email||!password)return status('auth-status','請填寫電子郵件與密碼',true);
+  await authAction(async()=>{
+    let result=await supabase.auth.signInWithPassword({email,password});
+    if(result.error && [400,401,422].includes(result.error.status)){
+      const migrated=await fpApi('migrate_login',{email,password});
+      result=await supabase.auth.setSession({access_token:migrated.session.access_token,refresh_token:migrated.session.refresh_token});
     }
-    
-    try {
-        const res = await apiRequest({
-            action: 'parse_location',
-            text,
-            image: imageBase64,
-            token: state.token,
-            source: imageBase64 ? 'Screenshot' : 'Web'
-        });
-        
-        if (res.success) {
-            const data = res.data;
-            const mapsUrl = data.maps_url || `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(data.name + ' ' + data.city_region)}`;
-            
-            // Update UI with result
-            document.getElementById('parse-result').style.display = 'block';
-            document.getElementById('result-name').innerText = data.name;
-            document.getElementById('result-details').innerText = `${data.city_region} | ${data.category}`;
-            document.getElementById('result-maps').href = mapsUrl;
-            document.getElementById('save-status').style.display = 'inline-block';
-            
-            // Add to local list
-            const newBookmark = {
-                id: res.bookmarkId || Date.now(),
-                name: data.name,
-                city: data.city_region,
-                category: data.category,
-                mapsUrl: mapsUrl,
-                timestamp: new Date().toISOString()
-            };
-            
-            state.bookmarks.unshift(newBookmark);
-            saveState();
-            renderBookmarks();
-            window.dispatchEvent(new CustomEvent('foodiepin:fr-lookup',{detail:{name:data.name}}));
-        } else {
-            let errorMsg = res.error || '解析失敗';
-            if (res.debugInfo) {
-                errorMsg += `\n\n[技術診斷]\n訊息: ${res.debugInfo.message}\n軌跡: ${res.debugInfo.stack ? res.debugInfo.stack.substring(0, 100) + '...' : ''}`;
-            }
-            alert(errorMsg);
-        }
-    } catch (e) {
-        console.error('Frontend Catch:', e);
-        alert('解析發生嚴重錯誤，請檢查網路或聯絡維護者。');
-    } finally {
-        btn.disabled = false;
-        btn.innerText = '立即解析並儲存';
+    if(result.error)throw result.error;
+    status('auth-status','登入成功');await refreshSession();showSection('list');
+  });
+}
+async function authAction(fn){
+  const buttons=[$('btn-login'),$('btn-register')];buttons.forEach(b=>b.disabled=true);status('auth-status','處理中…');
+  try{await fn();}
+  catch(e){status('auth-status','登入／註冊失敗：'+String(e.message||e),true);}
+  finally{buttons.forEach(b=>b.disabled=false);}
+}
+async function handleLogout(){
+  const uid=session?.user?.id;
+  await supabase.auth.signOut();
+  if(uid)localStorage.removeItem(CACHE_PREFIX+uid);
+  session=null;bookmarks=safeParse(localStorage.getItem(GUEST_KEY));
+  status('auth-status','');renderAuth();showSection('home');
+}
+async function resetEmail(){
+  const email=$('auth-email').value.trim();
+  if(!email)return status('auth-status','先輸入電子郵件',true);
+  const {error}=await supabase.auth.resetPasswordForEmail(email,{redirectTo:location.origin+location.pathname});
+  status('auth-status',error?'密碼重設寄送失敗：'+error.message:'如果帳號存在，重設密碼通知將寄至信箱。',!!error);
+}
+async function changePassword(){
+  const password=$('new-password').value;
+  if(password.length<6)return status('password-status','密碼至少需要 6 個字元',true);
+  const {error}=await supabase.auth.updateUser({password});
+  status('password-status',error?'更新失敗：'+error.message:'密碼已更新',!!error);
+  if(!error){recovery=false;renderAuth();}
+}
+async function claimLegacy(){
+  if(!session)return status('sync-status','請先登入',true);
+  const password=$('legacy-password').value;
+  if(!password)return status('sync-status','請輸入舊版 FP 密碼',true);
+  try{
+    await fpApi('claim_legacy',{password});
+    $('legacy-password').value='';
+    status('sync-status','舊帳號資料已核對，正在載入可驗證擁有權的收藏…');
+    await syncBookmarks();
+  }catch(e){status('sync-status','領回失敗：'+String(e.message||e),true);}
+}
+function asRecord(b){
+  const id=String(b.clientId||b.client_record_id||b.id||crypto.randomUUID());
+  return {client_record_id:id,name:String(b.name||'').trim().slice(0,300),city:String(b.city||''),category:String(b.category||''),maps_url:String(b.mapsUrl||''),created_at:new Date(b.timestamp||Date.now()).toISOString()};
+}
+async function syncBookmarks(){
+  if(!session||syncing)return;
+  syncing=true;status('sync-status','正在同步…');
+  try{
+    const uid=session.user.id;
+    let {data:remote,error}=await supabase.from('fp_bookmarks').select('id,user_id,client_record_id,name,city,category,maps_url,created_at').eq('user_id',uid).order('created_at',{ascending:false}).limit(2000);
+    if(error)throw error;
+    const existing=new Set((remote||[]).map(x=>String(x.client_record_id||x.id)));
+    const candidates=[...bookmarks,...safeParse(localStorage.getItem(GUEST_KEY))];
+    const fresh=new Map();
+    for(const item of candidates){const record=asRecord(item);if(!record.name||existing.has(record.client_record_id)||fresh.has(record.client_record_id))continue;fresh.set(record.client_record_id,{...record,user_id:uid});}
+    if(fresh.size){
+      const write=await supabase.from('fp_bookmarks').upsert([...fresh.values()],{onConflict:'user_id,client_record_id'});
+      if(write.error)throw write.error;
+      const fetched=await supabase.from('fp_bookmarks').select('id,user_id,client_record_id,name,city,category,maps_url,created_at').eq('user_id',uid).order('created_at',{ascending:false}).limit(2000);
+      if(fetched.error)throw fetched.error;remote=fetched.data;
     }
+    bookmarks=(remote||[]).map(r=>({id:r.id,clientId:r.client_record_id||r.id,name:r.name,city:r.city,category:r.category,mapsUrl:r.maps_url,timestamp:r.created_at}));
+    localStorage.setItem(userCacheKey(),JSON.stringify(bookmarks));
+    localStorage.removeItem(GUEST_KEY);
+    status('sync-status','已同步 '+bookmarks.length+' 筆收藏');
+  }catch(e){status('sync-status','同步失敗，保留本機資料：'+String(e.message||e),true);}
+  finally{syncing=false;renderBookmarks();}
 }
-
-async function syncBookmarks() {
-    if (!state.token) return;
-    
-    let res;
-    try { res = await apiRequest({ action: 'sync_bookmarks', token: state.token }); }
-    catch(e) { document.getElementById('sync-status').textContent='同步失敗：'+e.message+'；本機收藏已保留'; return; }
-    if (res.success) {
-        // Merge or overwrite? The requirement says "overwrite or merge"
-        // Let's overwrite for simplicity as requested by "案例二"
-        state.bookmarks = res.bookmarks.map(b => ({
-            id: b.id,
-            name: b.name,
-            city: b.city,
-            category: b.category,
-            mapsUrl: b.mapsUrl,
-            timestamp: b.timestamp
-        }));
-        saveState();
-        renderBookmarks();
-        document.getElementById('sync-status').textContent='同步完成';
-    } else { document.getElementById('sync-status').textContent='同步失敗：'+String(res.error||'後端拒絕請求')+'；本機收藏已保留'; }
+async function deleteBookmark(b){
+  if(session){
+    const {error}=await supabase.from('fp_bookmarks').delete().eq('id',b.id).eq('user_id',session.user.id);
+    if(error)return status('sync-status','刪除失敗：'+error.message,true);
+  }
+  bookmarks=bookmarks.filter(x=>x.id!==b.id);
+  if(session)localStorage.setItem(userCacheKey(),JSON.stringify(bookmarks));
+  else localStorage.setItem(GUEST_KEY,JSON.stringify(bookmarks));
+  renderBookmarks();
 }
-
-// --- UI Helpers ---
-function updateUI() {
-    const headerAuth = document.getElementById('header-auth');
-    if (state.user) {
-        headerAuth.innerHTML = `
-            <span style="font-size: 0.8rem; color: var(--text-muted);">${state.user.email}</span>
-            <button id="header-btn-logout" class="btn-ghost" style="width: auto; padding: 5px 12px; font-size: 0.7rem; margin-left: 10px;">登出</button>
-        `;
-        document.getElementById('header-btn-logout').addEventListener('click', handleLogout);
-        
-        document.getElementById('auth-unlogged').style.display = 'none';
-        document.getElementById('auth-logged').style.display = 'block';
-        document.getElementById('logged-email').innerText = `已登入: ${state.user.email}`;
-    } else {
-        headerAuth.innerHTML = `
-            <button id="header-btn-login" class="btn-ghost" style="width: auto; padding: 5px 12px; font-size: 0.7rem;">登入</button>
-            <button id="header-btn-register" class="btn-primary" style="width: auto; padding: 5px 12px; font-size: 0.7rem; margin-left: 8px;">註冊</button>
-        `;
-        document.getElementById('header-btn-login').addEventListener('click', () => showSection('profile'));
-        document.getElementById('header-btn-register').addEventListener('click', () => showSection('profile'));
-        
-        document.getElementById('auth-unlogged').style.display = 'block';
-        document.getElementById('auth-logged').style.display = 'none';
-    }
+async function importOldLocal(){
+  if(!session)return status('sync-status','請先登入',true);
+  const old=safeParse(localStorage.getItem(LEGACY_KEY));
+  if(!old.length)return;
+  if(!confirm('將此裝置舊版 '+old.length+' 筆收藏匯入目前帳號？'))return;
+  const seen=new Set(bookmarks.map(x=>String(x.clientId||x.id)));
+  for(const b of old){const id=String(b.id||crypto.randomUUID());if(!seen.has(id)&&b.name)bookmarks.push({...b,id,clientId:id});}
+  await syncBookmarks();
+  if($('sync-status').textContent.startsWith('已同步')){localStorage.removeItem(LEGACY_KEY);localStorage.removeItem('foodiepin_user');localStorage.removeItem('foodiepin_token');renderBookmarks();}
 }
-
-function renderBookmarks() {
-    const container = document.getElementById('food-list-container');
-    container.innerHTML = '';
-    
-    if (state.bookmarks.length === 0) {
-        container.innerHTML = '<p style="text-align: center; color: var(--text-muted);">還沒有收藏的美食喔！</p>';
-        return;
-    }
-    
-    state.bookmarks.forEach(item => {
-        const div = document.createElement('div');
-        div.className = 'food-item card glass';
-        div.innerHTML = `
-            <div class="food-info">
-                <h3>${item.name}</h3>
-                <p>${item.city} | ${item.category}</p>
-            </div>
-            <a href="${item.mapsUrl}" target="_blank" class="maps-link">📍</a>
-        `;
-        const lookup = document.createElement("button");
-        lookup.type="button"; lookup.className="btn-ghost"; lookup.textContent="查 FR 菜單"; lookup.style.width="auto";
-        lookup.addEventListener("click",()=>{showSection("home");window.dispatchEvent(new CustomEvent("foodiepin:fr-lookup",{detail:{name:item.name}}));});
-        div.appendChild(lookup);
-        container.appendChild(div);
-    });
+async function saveParsed(data){
+ const record={id:crypto.randomUUID(),clientId:crypto.randomUUID(),name:data.name,city:data.city_region||'',category:data.category||'美食',mapsUrl:data.maps_url,timestamp:new Date().toISOString()};
+ bookmarks.unshift(record);
+ if(session){
+   localStorage.setItem(userCacheKey(),JSON.stringify(bookmarks));
+   await syncBookmarks();
+   return $('sync-status').textContent.startsWith('已同步')?'已儲存至雲端':'已存本機，待雲端恢復後同步';
+ }
+ storeGuest();return '已儲存至此裝置；登入後可同步';
 }
-
-function saveState() {
-    localStorage.setItem('foodiepin_user', JSON.stringify(state.user));
-    if(state.token) localStorage.setItem('foodiepin_token',state.token); else localStorage.removeItem('foodiepin_token');
-    localStorage.setItem('foodiepin_bookmarks', JSON.stringify(state.bookmarks));
+async function parseAndSave(file=null){
+ if(parsing)return;
+ const text=$('input-text').value.trim();
+ if(!text&&!file)return status('parse-status','請輸入貼文文字或選擇圖片',true);
+ parsing=true;$('btn-parse').disabled=true;status('parse-status','正在解析中…');
+ try{
+   let image='',mimeType='';
+   if(file){
+      if(!['image/png','image/jpeg','image/webp'].includes(file.type))throw Error('只支援 JPEG、PNG、WebP 圖片');
+      if(file.size>2000000)throw Error('圖片請縮小至 2MB 以下');
+      image=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onerror=reject;reader.onload=()=>resolve(String(reader.result).split(',')[1]);reader.readAsDataURL(file);});
+      mimeType=file.type;
+   }
+   const res=await fpApi('parse_location',{text,image,mimeType,source:file?'Screenshot':'Web'});
+   const data=res.data;
+   $('parse-result').style.display='block';$('result-name').textContent=data.name;
+   $('result-details').textContent=[data.city_region,data.category,data.location_clue].filter(Boolean).join(' | ');
+   $('result-maps').href=data.maps_url;
+   const message=await saveParsed(data);
+   $('save-status').style.display='inline-block';$('save-status').textContent=message;
+   status('parse-status','解析完成：'+data.name);
+   window.dispatchEvent(new CustomEvent('foodiepin:fr-lookup',{detail:{name:data.name}}));
+ }catch(e){status('parse-status','解析失敗：'+String(e.message||e),true);}
+ finally{parsing=false;$('btn-parse').disabled=false;}
 }
-
-// --- API Helper ---
-async function apiRequest(data) {
-    if(!CONFIG.GAS_URL)throw new Error('尚未設定正式後端');
-    const ctrl=new AbortController();
-    const timeout=setTimeout(()=>ctrl.abort(),data.action==='parse_location'?180000:30000);
-    try{
-        const response=await fetch(CONFIG.GAS_URL,{method:'POST',body:JSON.stringify(data),signal:ctrl.signal});
-        const type=response.headers.get('content-type')||'';
-        if(!type.includes('json'))throw new Error('後端未回傳 JSON（HTTP '+response.status+'）');
-        const result=await response.json();
-        if(!response.ok)throw new Error(String(result?.error||'HTTP '+response.status));
-        return result;
-    }catch(e){
-        if(e.name==='AbortError')throw new Error('連線逾時');
-        if(e instanceof TypeError)throw new Error('無法連線至 帳號 API 代理服務');
-        throw e;
-    }finally{clearTimeout(timeout);}
+function setupPwa(){
+ let deferred=null;const banner=$('install-banner'),iosModal=$('ios-install-modal');
+ const isIOS=/iPhone|iPad|iPod/i.test(navigator.userAgent);
+ const dismissed=Number(localStorage.getItem('foodiepin_banner_closed')||0);
+ if(isIOS&&!navigator.standalone&&Date.now()-dismissed>86400000)banner.style.display='flex';
+ window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();deferred=e;if(Date.now()-dismissed>86400000)banner.style.display='flex';});
+ $('btn-close-banner').addEventListener('click',()=>{banner.style.display='none';localStorage.setItem('foodiepin_banner_closed',String(Date.now()));});
+ $('btn-install-now').addEventListener('click',async()=>{if(deferred){await deferred.prompt();deferred=null;banner.style.display='none';}else if(isIOS){iosModal.style.display='flex';banner.style.display='none';}else status('parse-status','可透過瀏覽器選單安裝 FoodiePin');});
 }
-
-// --- Share API ---
-if (navigator.share) {
-    document.getElementById('btn-share-list').addEventListener('click', () => {
-        const text = state.bookmarks.map(b => `${b.name} - ${b.city} (${b.mapsUrl})`).join('\n');
-        navigator.share({
-            title: '我的美食圖鑑',
-            text: text,
-            url: window.location.href
-        });
-    });
+async function shareItem(){
+ const url=$('result-maps').href;
+ if(navigator.share){try{await navigator.share({title:$('result-name').textContent,url});}catch{}}
+ else{try{await navigator.clipboard.writeText(url);status('parse-status','地圖連結已複製');}catch{status('parse-status','無法複製，請開啟地圖連結');}}
 }
-
-function handleIncomingShare() {
-    const urlParams = new URLSearchParams(window.location.search);
-    const sharedText = urlParams.get('text') || urlParams.get('title');
-    if (sharedText) {
-        document.getElementById('input-text').value = sharedText;
-        parseAndSave();
-    }
-}
-
-// --- Event Listeners ---
-document.getElementById('btn-parse').addEventListener('click', () => parseAndSave());
-document.getElementById('btn-register').addEventListener('click', handleRegister);
-document.getElementById('btn-login').addEventListener('click', handleLogin);
-document.getElementById('btn-logout').addEventListener('click', handleLogout);
-document.getElementById('btn-sync').addEventListener('click', syncBookmarks);
-document.getElementById('btn-close-banner').addEventListener('click', () => {
-    document.getElementById('install-banner').style.display = 'none';
-    localStorage.setItem('foodiepin_banner_closed', new Date().getTime());
-});
-
-// Image Upload Logic
-document.getElementById('btn-upload').addEventListener('click', () => {
-    document.getElementById('file-input').click();
-});
-
-document.getElementById('file-input').addEventListener('change', async (e) => {
-    const file = e.target.files[0];
-    if (!file) return;
-    
-    const reader = new FileReader();
-    reader.onload = async (event) => {
-        const base64 = event.target.result.split(',')[1];
-        await parseAndSave(base64);
-    };
-    reader.readAsDataURL(file);
-    
-    // Reset file input
-    e.target.value = '';
-});
-
-// --- PWA Install Logic ---
-let deferredPrompt;
-const installBanner = document.getElementById('install-banner');
-const iosModal = document.getElementById('ios-install-modal');
-
-// Keep it visible as per user request, but detect platform
-const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) && !window.MSStream;
-
-window.addEventListener('beforeinstallprompt', (e) => {
-    e.preventDefault();
-    deferredPrompt = e;
-    
-    // Check if user has closed the banner recently (24h)
-    const lastClosed = localStorage.getItem('foodiepin_banner_closed');
-    const now = new Date().getTime();
-    if (!lastClosed || (now - lastClosed > 24 * 60 * 60 * 1000)) {
-        installBanner.style.display = 'flex';
-    }
-});
-
-// Always show for iOS if not already in standalone mode
-if (isIOS && !window.navigator.standalone) {
-    installBanner.style.display = 'flex';
-}
-
-// Fallback: If after 2 seconds no native prompt event, still show banner for manual guidance
-setTimeout(() => {
-    if (!deferredPrompt && !isIOS && !window.matchMedia('(display-mode: standalone)').matches) {
-        installBanner.style.display = 'flex';
-    }
-}, 2000);
-
-document.getElementById('btn-install-now').addEventListener('click', async () => {
-        if (deferredPrompt) {
-            // Show the prompt
-            deferredPrompt.prompt();
-            // Wait for the user to respond to the prompt
-            const { outcome } = await deferredPrompt.userChoice;
-            console.log(`User response to the install prompt: ${outcome}`);
-            // We've used the prompt, and can't use it again, throw it away
-            deferredPrompt = null;
-            installBanner.style.display = 'none';
-        } else if (isIOS) {
-            // Show iOS instructions
-            iosModal.style.display = 'flex';
-            installBanner.style.display = 'none';
-        }
-    });
+$('btn-parse').addEventListener('click',()=>parseAndSave());
+$('btn-upload').addEventListener('click',()=>$('file-input').click());
+$('file-input').addEventListener('change',e=>{const file=e.target.files?.[0];if(file){$('upload-preview').src=URL.createObjectURL(file);$('upload-preview').hidden=false;parseAndSave(file);}e.target.value='';});
+$('btn-login').addEventListener('click',login);
+$('btn-register').addEventListener('click',register);
+$('btn-reset-email').addEventListener('click',resetEmail);
+$('btn-change-password').addEventListener('click',changePassword);
+$('btn-claim-legacy').addEventListener('click',claimLegacy);
+$('btn-import-legacy').addEventListener('click',importOldLocal);
+$('btn-logout').addEventListener('click',handleLogout);
+$('btn-sync').addEventListener('click',syncBookmarks);
+$('btn-share-item').addEventListener('click',shareItem);
+$('btn-share-list').addEventListener('click',async()=>{const t=bookmarks.map(x=>x.name+' - '+x.city+' ('+x.mapsUrl+')').join('\n');if(navigator.share){try{await navigator.share({title:'FoodiePin 美食收藏',text:t});}catch{}}else{try{await navigator.clipboard.writeText(t);status('list-status','收藏已複製');}catch{status('list-status','無法複製收藏',true);}}});
+const params=new URLSearchParams(location.search),share=params.get('text')||params.get('title');
+if(share)$('input-text').value=share;
+setupPwa();
+supabase.auth.onAuthStateChange((event)=>{if(event==='PASSWORD_RECOVERY'){recovery=true;showSection('profile');}if(['SIGNED_IN','SIGNED_OUT','TOKEN_REFRESHED','PASSWORD_RECOVERY'].includes(event))setTimeout(()=>{refreshSession().catch(console.error);},0);});
+refreshSession().catch(e=>status('auth-status','帳號服務初始化失敗：'+e.message,true));

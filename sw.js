@@ -1,9 +1,10 @@
-const CACHE_NAME = 'foodiepin-v20261201-frsql-proxy-diagnostics';
+const CACHE_NAME = 'foodiepin-supabase-v1';
 const ASSETS = [
     './',
     './index.html',
     './style.css',
     './js/app.js',
+    './js/fp-client.js',
     './js/fr-catalog.js',
     './js/foodradar-client.js',
     './manifest.json',

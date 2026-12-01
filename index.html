@@ -31,12 +31,14 @@
                 </p>
                 <div style="position: relative;">
                     <textarea id="input-text" rows="4" placeholder="例如：這家台北的牛肉麵超好吃..."></textarea>
+                    <p id="parse-status" role="status" aria-live="polite"></p>
                 </div>
                 <div style="display: flex; gap: 10px; margin-top: 10px;">
                     <button id="btn-parse" class="btn-primary" style="flex: 2;">立即解析並儲存</button>
                     <button id="btn-upload" class="btn-ghost" style="flex: 1; font-size: 0.8rem;">📸 上傳截圖</button>
                 </div>
-                <input type="file" id="file-input" style="display: none;" accept="image/*">
+                <input type="file" id="file-input" style="display: none;" accept="image/png,image/jpeg,image/webp">
+                <img id="upload-preview" alt="已選擇的美食圖片預覽" hidden style="max-width:100%;max-height:240px;border-radius:12px;margin-top:12px;">
             </div>
 
             <div id="parse-result" class="card glass" style="display: none;">
@@ -68,6 +70,9 @@
                 <h2>我的收藏清單</h2>
                 <button id="btn-share-list" class="btn-ghost" style="width: auto; padding: 8px 15px; font-size: 0.8rem;">分享全清單</button>
             </div>
+            <p id="list-status" role="status" aria-live="polite"></p>
+            <p id="old-bookmark-count" style="color:var(--text-muted)"></p>
+            <button id="btn-import-legacy" class="btn-ghost" type="button" hidden>匯入此裝置的舊收藏</button>
             <div id="food-list-container">
                 <!-- List items will be injected here -->
             </div>
@@ -84,6 +89,7 @@
                 <input type="password" id="auth-password" placeholder="密碼">
                 <input type="password" id="auth-confirm-password" placeholder="確認密碼">
                 <p id="auth-status" role="status" aria-live="polite"></p>
+                <button id="btn-reset-email" class="btn-ghost" type="button" style="margin-bottom:10px;">忘記密碼／寄送重設信</button>
                 <div style="display: flex; gap: 10px;">
                     <button id="btn-login" class="btn-primary">登入</button>
                     <button id="btn-register" class="btn-ghost">註冊</button>
@@ -95,9 +101,12 @@
                 <p id="logged-email" style="margin-bottom: 20px;"></p>
                 <button id="btn-sync" class="btn-primary" style="margin-bottom: 10px;">立即手動同步</button>
                 <p id="sync-status" role="status" aria-live="polite"></p>
+                <label for="legacy-password">舊版 FP 帳號資料領回</label><input id="legacy-password" type="password" placeholder="原 FP 密碼">
+                <button id="btn-claim-legacy" class="btn-ghost" type="button" style="margin-bottom:14px;">領回舊版帳號收藏</button>
                 <button id="btn-logout" class="btn-ghost" style="margin-bottom: 20px;">登出帳號</button>
-                <p style="font-size: 0.6rem; color: var(--text-muted); text-align: center;">Build Version: v1.0.1+202604201236</p>
+                <p style="font-size: 0.6rem; color: var(--text-muted); text-align: center;">Build Version: fp-supabase-v1</p>
             </div>
+            <div id="password-reset-panel" class="card glass" hidden><h3>設定新密碼</h3><input id="new-password" type="password" placeholder="新密碼（至少 6 字元）"><button type="button" id="btn-change-password" class="btn-primary">更新密碼</button><p id="password-status" role="status"></p></div>
         </section>
     </div>
 
@@ -153,7 +162,7 @@
         </div>
     </nav>
 
-    <script src="js/app.js?v=109"></script>
+    <script type="module" src="js/app.js?v=fp-supabase-v1"></script>
     <script type="module" src="js/fr-catalog.js?v=1"></script>
 </body>
 </html>
