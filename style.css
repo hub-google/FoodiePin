@@ -256,3 +256,11 @@ button {
     padding: 10px;
     border-radius: 50%;
 }
+
+/* FoodiePin Supabase UI: keep the auth controls legible and the collection cards responsive. */
+.nav-auth-group{display:flex;align-items:center;gap:8px;flex-shrink:0;white-space:nowrap}
+.nav-auth-group button{width:auto;min-width:58px;padding:10px 12px;white-space:nowrap;flex-shrink:0;font-size:.82rem}
+.food-item{gap:10px;flex-wrap:wrap}
+.food-item .food-info{min-width:0;flex:1 1 160px}
+.food-item button{width:auto;flex-shrink:0;padding:9px 11px;font-size:.8rem}
+@media(max-width:460px){.nav-auth-group button{min-width:54px;padding:9px 10px}.food-item{align-items:center}}
