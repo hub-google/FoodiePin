@@ -4,7 +4,7 @@
 
 const CONFIG = {
     // GAS_URL: 'YOUR_GAS_WEB_APP_URL_HERE'
-    GAS_URL: 'https://script.google.com/macros/s/AKfycbz-S-xpTTTNkzubkgnkSbmmwEJ8UPHlVnSvpxLTW3cOmk4PoKK1SbTEHLOGr85vg6-gJw/exec'
+    GAS_URL: 'https://foodiepin-gas-bridge.ber-at.workers.dev'
 };
 
 // State management
@@ -242,7 +242,7 @@ async function apiRequest(data) {
         return await response.json();
     }catch(e){
         if(e.name==='AbortError')throw new Error('連線逾時');
-        if(e instanceof TypeError)throw new Error('無法連線至 Apps Script（網路或跨網域設定）');
+        if(e instanceof TypeError)throw new Error('無法連線至 帳號 API 代理服務');
         throw e;
     }finally{clearTimeout(timeout);}
 }
