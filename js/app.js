@@ -135,16 +135,16 @@ async function syncBookmarks(){
   syncing=true;status('sync-status','正在同步…');
   try{
     const uid=session.user.id;
-    let {data:remote,error}=await supabase.from('fp_bookmarks').select('id,user_id,client_record_id,name,city,category,maps_url,created_at').eq('user_id',uid).order('created_at',{ascending:false}).limit(2000);
+    let {data:remote,error}=await supabase.from('FP_Bookmarks').select('id,user_id,client_record_id,name,city,category,maps_url,created_at').eq('user_id',uid).order('created_at',{ascending:false}).limit(2000);
     if(error)throw error;
     const existing=new Set((remote||[]).map(x=>String(x.client_record_id||x.id)));
     const candidates=[...bookmarks,...safeParse(localStorage.getItem(GUEST_KEY))];
     const fresh=new Map();
     for(const item of candidates){const record=asRecord(item);if(!record.name||existing.has(record.client_record_id)||fresh.has(record.client_record_id))continue;fresh.set(record.client_record_id,{...record,user_id:uid});}
     if(fresh.size){
-      const write=await supabase.from('fp_bookmarks').upsert([...fresh.values()],{onConflict:'user_id,client_record_id'});
+      const write=await supabase.from('FP_Bookmarks').upsert([...fresh.values()],{onConflict:'user_id,client_record_id'});
       if(write.error)throw write.error;
-      const fetched=await supabase.from('fp_bookmarks').select('id,user_id,client_record_id,name,city,category,maps_url,created_at').eq('user_id',uid).order('created_at',{ascending:false}).limit(2000);
+      const fetched=await supabase.from('FP_Bookmarks').select('id,user_id,client_record_id,name,city,category,maps_url,created_at').eq('user_id',uid).order('created_at',{ascending:false}).limit(2000);
       if(fetched.error)throw fetched.error;remote=fetched.data;
     }
     bookmarks=(remote||[]).map(r=>({id:r.id,clientId:r.client_record_id||r.id,name:r.name,city:r.city,category:r.category,mapsUrl:r.maps_url,timestamp:r.created_at}));
@@ -156,7 +156,7 @@ async function syncBookmarks(){
 }
 async function deleteBookmark(b){
   if(session){
-    const {error}=await supabase.from('fp_bookmarks').delete().eq('id',b.id).eq('user_id',session.user.id);
+    const {error}=await supabase.from('FP_Bookmarks').delete().eq('id',b.id).eq('user_id',session.user.id);
     if(error)return status('sync-status','刪除失敗：'+error.message,true);
   }
   bookmarks=bookmarks.filter(x=>x.id!==b.id);

@@ -25,12 +25,12 @@ async function getUser(req:Request){
 async function migrate(body:Record<string,unknown>){
  const email=norm(body.email,300).toLowerCase(),password=String(body.password??"");
  if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)||password.length<1||password.length>500)return fail("請填寫正確帳密");
- const check=await admin.rpc("fp_legacy_verify",{p_email:email,p_password:password});
+ const check=await admin.rpc("FP_LegacyVerify",{p_email:email,p_password:password});
  if(check.error)return fail("舊帳號驗證暫時無法使用",503);
  if(check.data!==true)return fail("帳號或密碼不正確，或舊帳號已完成遷移",401);
  const created=await admin.auth.admin.createUser({email,password,email_confirm:true,app_metadata:{fp_migrated:true}});
  if(created.error||!created.data.user)return fail("此 Email 已有帳號，請先使用一般登入，再以舊密碼領回舊收藏",409);
- const linked=await admin.rpc("fp_legacy_finalize",{p_email:email,p_password:password,p_uid:created.data.user.id});
+ const linked=await admin.rpc("FP_LegacyFinalize",{p_email:email,p_password:password,p_uid:created.data.user.id});
  if(linked.error||linked.data!==true)return fail("帳號已建立，但舊收藏尚未連結；請登入後按「領回舊版收藏」",503);
  const sign=await visitor.auth.signInWithPassword({email,password});
  if(sign.error||!sign.data.session)return fail("帳號已建立，請使用登入功能重新登入",503);
@@ -41,17 +41,17 @@ async function claim(req:Request,body:Record<string,unknown>){
  if(!user?.email)return fail("請先登入",401);
  const password=String(body.password??"");
  if(password.length<1||password.length>500)return fail("請輸入舊版密碼");
- const checked=await admin.rpc("fp_legacy_verify",{p_email:user.email.toLowerCase(),p_password:password});
+ const checked=await admin.rpc("FP_LegacyVerify",{p_email:user.email.toLowerCase(),p_password:password});
  if(checked.error)return fail("帳號驗證暫時無法使用",503);
  if(checked.data!==true)return fail("舊版密碼不正確或帳號已領回",401);
- const linked=await admin.rpc("fp_legacy_finalize",{p_email:user.email.toLowerCase(),p_password:password,p_uid:user.id});
+ const linked=await admin.rpc("FP_LegacyFinalize",{p_email:user.email.toLowerCase(),p_password:password,p_uid:user.id});
  if(linked.error||linked.data!==true)return fail("領回收藏失敗",503);
  return json({success:true,message:"舊版帳號及可驗證擁有權的收藏已連結"});
 }
 async function getGeminiKey(){
  const key=Deno.env.get("GEMINI_API_KEY");
  if(key)return key;
- const v=await admin.rpc("fp_gemini_key");
+ const v=await admin.rpc("FP_GeminiKey");
  return typeof v.data==="string"?v.data:"";
 }
 async function apifyText(url:URL){
@@ -80,7 +80,7 @@ async function parse(req:Request,body:Record<string,unknown>){
  const keyMaterial=new TextEncoder().encode(ip+"|"+(user?.id||"guest")+"|foodiepin");
  const digest=await crypto.subtle.digest("SHA-256",keyMaterial);
  const key=Array.from(new Uint8Array(digest)).map(x=>x.toString(16).padStart(2,"0")).join("");
- const check=await admin.rpc("fp_ai_rate_limit",{p_key:"fp:"+key,p_max:user?120:30,p_seconds:3600});
+ const check=await admin.rpc("FP_AIRateLimit",{p_key:"fp:"+key,p_max:user?120:30,p_seconds:3600});
  if(check.error||check.data!==true)return fail("解析使用量暫時過高，請稍後再試",429);
  let note="";
  if(!image&&/^https?:\/\//i.test(text)){
@@ -113,7 +113,7 @@ async function parse(req:Request,body:Record<string,unknown>){
  }
  if(!parsed.name||parsed.name.length<2)return fail("無法確認店名，請提供含店名或地址的貼文");
  const found={...parsed,maps_url:maps(parsed.name,parsed.location_clue,parsed.city_region)};
- await admin.from("fp_trends").insert({name:found.name,city:found.city_region,category:found.category,clue:found.location_clue,source:image?"Screenshot":norm(body.source,80)||"Web"});
+ await admin.from("FP_Trends").insert({name:found.name,city:found.city_region,category:found.category,clue:found.location_clue,source:image?"Screenshot":norm(body.source,80)||"Web"});
  return json({success:true,data:found});
 }
 Deno.serve(async(req)=>{
