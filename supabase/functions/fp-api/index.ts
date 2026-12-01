@@ -55,7 +55,8 @@ async function getGeminiKey(){
  return typeof v.data==="string"?v.data:"";
 }
 async function apifyText(url:URL){
- const key=Deno.env.get("APIFY_TOKEN");
+ const secret=await admin.rpc("FP_ApifyKey");
+ const key=Deno.env.get("APIFY_TOKEN")||(typeof secret.data==="string"?secret.data:"");
  if(!key)return {text:"",reason:"此服務尚未設定 Apify Token；請直接貼上貼文內容"};
  let actor="",data:Record<string,unknown>={};
  if(/(^|\.)instagram\.com$/.test(url.hostname)){actor="apify~instagram-scraper";data={directUrls:[url.href],resultsLimit:1,resultsType:"posts"};}
@@ -63,7 +64,7 @@ async function apifyText(url:URL){
  else return {text:"",reason:"這個社群連結目前無法自動擷取，請貼上貼文文字"};
  const c=new AbortController(),timer=setTimeout(()=>c.abort(),45000);
  try{
-  const res=await fetch("https://api.apify.com/v2/acts/"+actor+"/run-sync-get-dataset-items?token="+encodeURIComponent(key),{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(data),signal:c.signal});
+  const res=await fetch("https://api.apify.com/v2/acts/"+actor+"/run-sync-get-dataset-items",{method:"POST",headers:{"content-type":"application/json","Authorization":"Bearer "+key},body:JSON.stringify(data),signal:c.signal});
   if(!res.ok)return {text:"",reason:"貼文擷取服務無法取得內容，請貼上貼文文字"};
   const items=await res.json();const row=Array.isArray(items)?items[0]:null;
   return {text:norm(row?.caption||row?.text,12000)+(row?.locationName?"\n地點："+norm(row.locationName,300):""),reason:""};
@@ -125,7 +126,7 @@ Deno.serve(async(req)=>{
   const input=await req.json();
   if(!input||typeof input!=="object")return fail("格式錯誤");
   const action=norm(input.action,60);
-  if(action==="health"){const key=await getGeminiKey();return json({success:true,gemini:!!key,apify:!!Deno.env.get("APIFY_TOKEN"),database:!!ADMIN_KEY});}
+  if(action==="health"){const key=await getGeminiKey();return json({success:true,gemini:!!key,apify:!!(await admin.rpc("FP_ApifyKey")).data,database:!!ADMIN_KEY});}
   if(action==="migrate_login")return await migrate(input);
   if(action==="claim_legacy")return await claim(req,input);
   if(action==="parse_location")return await parse(req,input);

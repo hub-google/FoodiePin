@@ -14,7 +14,7 @@
 | `fp_private` | `fp_private."FP_LoginAttempts"` | 舊帳號密碼防猜測 | 移除舊帳號遷移功能後可移除 |
 | `fp_private` | `fp_private."FP_AIRateLimits"` | AI API 配額／成本防濫用 | 正式提供 AI 功能期間應保留 |
 
-其餘 FP 專用 SQL 函式也使用 `FP_` 前綴：`"FP_LegacyVerify"`、`"FP_LegacyFinalize"`、`"FP_AIRateLimit"`、`"FP_GeminiKey"`。Edge Function 名稱是 `fp-api`（平台允許的命名格式），原始碼在 `supabase/functions/fp-api/`。
+其餘 FP 專用 SQL 函式也使用 `FP_` 前綴：`"FP_LegacyVerify"`、`"FP_LegacyFinalize"`、`"FP_AIRateLimit"`、`"FP_GeminiKey"`、`"FP_ApifyKey"`。Edge Function 名稱是 `fp-api`（平台允許的命名格式），原始碼在 `supabase/functions/fp-api/`。
 
 ## 清點（安全、只查詢）
 
@@ -44,6 +44,7 @@ drop function if exists public."FP_LegacyVerify"(text,text);
 drop function if exists public."FP_LegacyFinalize"(text,text,uuid);
 drop function if exists public."FP_AIRateLimit"(text,integer,integer);
 drop function if exists public."FP_GeminiKey"();
+drop function if exists public."FP_ApifyKey"();
 drop table if exists public."FP_Bookmarks";
 drop table if exists public."FP_Trends";
 drop schema if exists fp_private cascade;
@@ -51,6 +52,8 @@ commit;
 ```
 
 **不得**刪除 `auth.users`、`public` schema、其他功能的資料表、FR SQLite、Hugging Face，或整個 Supabase 專案。FP 可能在共用 `auth.users` 建立新會員，清除帳號需另行列出 `raw_app_meta_data` 的 `fp_migrated` 身分並逐一審核，避免誤刪其他應用共用的身分。
+
+FP 專用 Vault Secret 只有 2 個：`FP_GEMINI_API_KEY`、`FP_APIFY_TOKEN`。將來移除 FP 時須另外在 Supabase Vault 檢查這兩個 Secret 並刪除；它們不是資料表，不要誤刪其他專案共用的 Vault 設定。
 
 ## 遷移與資料保護
 

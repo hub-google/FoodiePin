@@ -4,7 +4,7 @@
 - 前端：本 Repo 的 **GitHub Pages**。
 - 個人帳號：既有 Supabase 專案 `unapiwajmgqqtdkixaab` 的 Auth。
 - 個人收藏：同專案的 `public."FP_Bookmarks"`，使用 RLS 保證每個人僅能看到自己資料。
-- 食物解析：`supabase/functions/fp-api/index.ts`，已部署為 Supabase Function `fp-api`。Gemini Key 由 Supabase Vault 提供，Apify Token 必須由後端 Secret 提供才能自動讀取 IG/FB 貼文。
+- 食物解析：`supabase/functions/fp-api/index.ts`，已部署為 Supabase Function `fp-api`。Gemini Key 由 Supabase Vault 提供，Apify Token 已從既有私人設定檔移至 Supabase Vault，IG/FB 擷取經過後端授權且不在前端保存憑證。
 - 餐廳、菜單、價格：**只向 FR 正式 SQLite 查詢**，FP 不複製或另建餐廳主資料庫。
 - 資料來源：原本 Google Sheets 的 1 位會員、15 筆收藏、58 筆趨勢資料已匯入 Supabase，原始檔與 Google Drive 備份均保留；匿名/不明所有權的舊收藏**不會冒認是任何使用者的紀錄**。
 - 完全不使用 GAS 或 Cloudflare Workers，也不新增 Firebase 或 Cloud Run。
