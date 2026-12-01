@@ -1,4 +1,4 @@
-name: Verify FP live FoodRadar SQLite
+name: Verify FP Supabase and official FoodRadar SQLite
 on:
   push:
     branches: [master]
@@ -17,6 +17,7 @@ jobs:
       - name: Check JavaScript syntax
         run: |
           node --check js/app.js
+          node --check js/fp-client.js
           node --check js/fr-catalog.js
           node --check js/foodradar-client.js
           node --check sw.js
