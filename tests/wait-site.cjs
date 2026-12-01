@@ -10,7 +10,7 @@ module.exports=async function waitSite(site){
       ]);
       if(a.ok&&b.ok&&c.ok){
         const [html,bridge,app]=await Promise.all([a.text(),b.text(),c.text()]);
-        if(html.includes('fp-supabase-v1')&&html.includes('fr-catalog-v1')&&bridge.includes('consumer-bridge.js')&&app.includes("FP_Bookmarks"))return;
+        if(html.includes('fp-supabase-v3')&&html.includes('fr-catalog-v1')&&bridge.includes('consumer-bridge.js')&&app.includes("FP_Bookmarks"))return;
       }
     }catch(e){}
     await sleep(5000);

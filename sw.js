@@ -1,4 +1,4 @@
-const CACHE_NAME = 'foodiepin-supabase-v2';
+const CACHE_NAME = 'foodiepin-supabase-v3';
 const ASSETS = [
     './',
     './index.html',
