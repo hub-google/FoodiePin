@@ -1,4 +1,4 @@
-const CACHE_NAME = 'foodiepin-v20261201-frsql-gasproxy';
+const CACHE_NAME = 'foodiepin-v20261201-frsql-proxy-diagnostics';
 const ASSETS = [
     './',
     './index.html',

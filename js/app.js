@@ -236,10 +236,11 @@ async function apiRequest(data) {
     const timeout=setTimeout(()=>ctrl.abort(),data.action==='parse_location'?180000:30000);
     try{
         const response=await fetch(CONFIG.GAS_URL,{method:'POST',body:JSON.stringify(data),signal:ctrl.signal});
-        if(!response.ok)throw new Error('HTTP '+response.status);
         const type=response.headers.get('content-type')||'';
-        if(!type.includes('json'))throw new Error('後端未回傳 JSON，請檢查 Apps Script 部署');
-        return await response.json();
+        if(!type.includes('json'))throw new Error('後端未回傳 JSON（HTTP '+response.status+'）');
+        const result=await response.json();
+        if(!response.ok)throw new Error(String(result?.error||'HTTP '+response.status));
+        return result;
     }catch(e){
         if(e.name==='AbortError')throw new Error('連線逾時');
         if(e instanceof TypeError)throw new Error('無法連線至 帳號 API 代理服務');
